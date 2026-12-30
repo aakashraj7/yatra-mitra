@@ -34,6 +34,7 @@ class Settings(BaseSettings):
     geoapify_api_key: SecretStr = SecretStr("")
     tomtom_api_key: SecretStr = SecretStr("")
     travelpayouts_api_token: SecretStr = SecretStr("")
+    serpapi_api_key: SecretStr = SecretStr("")
     nominatim_user_agent: str = "yatra-mitra/0.1"
 
     llm_timeout_seconds: float = 45

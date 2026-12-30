@@ -4,6 +4,8 @@ from typing import Any
 import httpx
 
 log = logging.getLogger(__name__)
+# httpx logs full request URLs at INFO level, and some of ours carry API keys.
+logging.getLogger("httpx").setLevel(logging.WARNING)
 
 
 class ServiceError(Exception):
@@ -12,7 +14,7 @@ class ServiceError(Exception):
 
 def fetch_json(http: httpx.Client, name: str, method: str, url: str, **kwargs: Any) -> Any:
     try:
-        response = http.request(method, url, timeout=12, **kwargs)
+        response = http.request(method, url, **{"timeout": 12, **kwargs})
         response.raise_for_status()
         return response.json()
     except (httpx.HTTPError, ValueError) as error:

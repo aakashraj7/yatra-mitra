@@ -36,5 +36,5 @@ def search_flights(
         "from_airport": origin,
         "to_airport": arrival,
         "flights": found,
-        "note": "Fares are per adult, seen recently by other travellers. Confirm before booking.",
+        "note": "Fares are per adult and can change. Confirm before booking.",
     }

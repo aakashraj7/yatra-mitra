@@ -1,4 +1,5 @@
-"""Flight fares from Travelpayouts: fares other people found recently, not live prices."""
+"""Flight fares: Travelpayouts first (fares other people found recently), then SerpApi's
+Google Flights search, which has a small monthly limit."""
 
 from datetime import date, timedelta
 
@@ -57,14 +58,9 @@ def nearest_airport(db: Database, http: httpx.Client, lat: float, lon: float) ->
     }
 
 
-def fares(
-    db: Database, http: httpx.Client, settings: Settings, origin: str, destination: str, day: date
+def _travelpayouts(
+    db: Database, http: httpx.Client, token: str, origin: str, destination: str, day: date
 ) -> list[dict]:
-    """One-way fares for one adult, cheapest first. Empty if none were seen lately."""
-    token = settings.travelpayouts_api_token.get_secret_value()
-    if not token:
-        raise ServiceError("Travelpayouts token is not set")
-
     def fetch() -> list[dict]:
         reply = fetch_json(
             http,
@@ -97,3 +93,70 @@ def fares(
 
     key = f"flights:{origin}:{destination}:{day.isoformat()}"
     return cached(db, "transport_searches", key, timedelta(hours=6), fetch)
+
+
+def _serpapi(
+    db: Database, http: httpx.Client, api_key: str, origin: str, destination: str, day: date
+) -> list[dict]:
+    def fetch() -> dict:
+        reply = fetch_json(
+            http,
+            "SerpApi",
+            "GET",
+            "https://serpapi.com/search.json",
+            params={
+                "engine": "google_flights",
+                "departure_id": origin,
+                "arrival_id": destination,
+                "outbound_date": day.isoformat(),
+                "type": 2,  # one way
+                "currency": "INR",
+                "gl": "in",
+                "api_key": api_key,
+            },
+            timeout=45,
+        )
+        options = reply.get("best_flights", []) + reply.get("other_flights", [])
+        found = [
+            {
+                "airline": o["flights"][0]["airline"],
+                "flight_number": o["flights"][0].get("flight_number", ""),
+                "departure_at": o["flights"][0]["departure_airport"]["time"],
+                "duration_minutes": o.get("total_duration"),
+                "stops": len(o["flights"]) - 1,
+                "price_inr": o["price"],
+                "source": "serpapi_google_flights",
+            }
+            for o in options
+            if o.get("price")
+        ]
+        # Wrapped so that "no flights" is saved too and not searched for again.
+        return {"flights": sorted(found, key=lambda f: f["price_inr"])[:10]}
+
+    key = f"serpapi:{origin}:{destination}:{day.isoformat()}"
+    return cached(db, "transport_searches", key, timedelta(hours=6), fetch)["flights"]
+
+
+def fares(
+    db: Database, http: httpx.Client, settings: Settings, origin: str, destination: str, day: date
+) -> list[dict]:
+    """One-way fares for one adult, cheapest first. Empty if no provider has any."""
+    providers = [
+        (search, key.get_secret_value())
+        for search, key in (
+            (_travelpayouts, settings.travelpayouts_api_token),
+            (_serpapi, settings.serpapi_api_key),
+        )
+        if key.get_secret_value()
+    ]
+    answered = False
+    for search, key in providers:
+        try:
+            if found := search(db, http, key, origin, destination, day):
+                return found
+            answered = True
+        except ServiceError:
+            continue
+    if not answered:
+        raise ServiceError("No flight provider could answer")
+    return []

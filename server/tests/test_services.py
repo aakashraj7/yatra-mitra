@@ -3,6 +3,7 @@ from datetime import date, timedelta
 
 import httpx
 import pytest
+from pydantic import SecretStr
 from pymongo import MongoClient
 
 from server.config import Settings
@@ -118,3 +119,22 @@ def test_a_big_airport_beats_a_slightly_closer_small_one(db):
     ]
     put_cached(db, "search_logs", "airports:IN", rows, None)
     assert flights.nearest_airport(db, None, 28.65, 77.2)["code"] == "DEL"
+
+
+def test_serpapi_is_used_only_when_travelpayouts_has_nothing(db):
+    calls = []
+    leg = {"airline": "IndiGo", "departure_airport": {"time": "2027-01-10 06:00"}}
+
+    def handler(request):
+        calls.append(request.url.host)
+        if request.url.host == "serpapi.com":
+            return httpx.Response(200, json={"best_flights": [{"price": 4346, "flights": [leg]}]})
+        return httpx.Response(200, json={"data": []})
+
+    settings = SETTINGS.model_copy(
+        update={"travelpayouts_api_token": SecretStr("a"), "serpapi_api_key": SecretStr("b")}
+    )
+    for _ in range(2):
+        found = flights.fares(db, http(handler), settings, "CJB", "GOI", date(2027, 1, 10))
+        assert found[0]["source"] == "serpapi_google_flights"
+    assert calls.count("serpapi.com") == 1
