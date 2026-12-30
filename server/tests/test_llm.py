@@ -1,0 +1,86 @@
+import json
+from datetime import date
+
+import httpx
+import pytest
+
+from server.ai.extractor import merge, missing_fields, redact
+from server.ai.llm_service import LLMError, LLMService
+from server.config import Settings
+from server.models.trip import ExtractedTrip, TripDetails
+
+TODAY = date(2026, 1, 10)
+
+
+def service(handler, nvidia="n-key", gemini="g-key"):
+    settings = Settings(
+        _env_file=None, jwt_secret_key="x" * 32, nvidia_api_key=nvidia, gemini_api_key=gemini
+    )
+    return LLMService(settings, httpx.Client(transport=httpx.MockTransport(handler)))
+
+
+def nvidia_reply(text):
+    return httpx.Response(200, json={"choices": [{"message": {"content": text}}]})
+
+
+def gemma_reply(text):
+    parts = [{"text": "thinking {", "thought": True}, {"text": text}]
+    return httpx.Response(200, json={"candidates": [{"content": {"parts": parts}}]})
+
+
+def ask(llm):
+    return llm.generate_json("system", "user", ExtractedTrip)
+
+
+def test_nvidia_answers_with_fenced_json():
+    trip, model = ask(service(lambda r: nvidia_reply('```json\n{"members": 4}\n```')))
+    assert trip.members == 4 and model.startswith("nvidia/")
+
+
+def test_falls_back_to_gemma_on_rate_limit():
+    def handler(request):
+        if "nvidia" in request.url.host:
+            return httpx.Response(429)
+        return gemma_reply(json.dumps({"destination": "Ooty"}))
+
+    trip, model = ask(service(handler))
+    assert trip.destination == "Ooty" and model.startswith("gemma")
+
+
+def test_invalid_reply_is_retried_once():
+    replies = iter(["not json", '{"members": 2}'])
+    trip, _ = ask(service(lambda r: nvidia_reply(next(replies))))
+    assert trip.members == 2
+
+
+def test_error_when_everything_fails():
+    calls = []
+
+    def handler(request):
+        calls.append(request.url.host)
+        raise httpx.ConnectTimeout("slow")
+
+    with pytest.raises(LLMError):
+        ask(service(handler))
+    assert len(calls) == 2
+
+
+def test_provider_without_key_is_skipped():
+    with pytest.raises(LLMError):
+        ask(service(lambda r: pytest.fail("must not be called"), nvidia="", gemini=""))
+
+
+def test_redact():
+    assert redact("call 98765 43210 or a.b@mail.com, budget 200000") == (
+        "call [phone] or [email], budget 200000"
+    )
+
+
+def test_merge_and_missing_fields():
+    known = TripDetails(source="Chennai", destination="Madurai", members=2)
+    new = ExtractedTrip(start_date=date(2026, 2, 1), end_date=date(2026, 2, 4), budget_inr=9000)
+    trip = merge(known, new, TODAY)
+    assert trip.duration_days == 4 and missing_fields(trip) == []
+    past = merge(None, ExtractedTrip(start_date=date(2025, 1, 1)), TODAY)
+    assert past.start_date is None
+    assert missing_fields(past) == ["source", "destination", "dates", "budget", "members"]

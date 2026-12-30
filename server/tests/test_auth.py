@@ -12,6 +12,7 @@ import pytest
 from fastapi.testclient import TestClient
 from pymongo import MongoClient
 
+from server.api.trips import get_llm
 from server.config import get_settings
 from server.main import app
 
@@ -89,3 +90,22 @@ def test_bad_tokens(client, token):
         algorithm="HS256",
     )
     assert profile(client, expired).status_code == 401
+
+
+def test_parse_prompt(client, token):
+    class FakeLLM:
+        def generate_json(self, system, user, schema):
+            return schema(destination="Ooty", outside_india="Paris" in user), "fake"
+
+    app.dependency_overrides[get_llm] = FakeLLM
+    try:
+        headers = {"Authorization": f"Bearer {token}"}
+        url = "/api/trips/parse-prompt"
+        assert client.post(url, json={"prompt": "Ooty trip"}).status_code == 401
+        body = client.post(url, json={"prompt": "Ooty trip"}, headers=headers).json()
+        assert body["trip"]["destination"] == "Ooty"
+        assert "budget" in body["missing_fields"]
+        abroad = client.post(url, json={"prompt": "Paris trip"}, headers=headers)
+        assert abroad.status_code == 422
+    finally:
+        app.dependency_overrides.clear()

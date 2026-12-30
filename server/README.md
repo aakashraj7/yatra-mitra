@@ -13,3 +13,4 @@ Needs `uv` and MongoDB running on `localhost:27017`.
 | POST | `/api/auth/register` | Create an account, returns a token |
 | POST | `/api/auth/login` | Returns a token |
 | GET | `/api/users/profile` | Logged-in user (`Authorization: Bearer <token>`) |
+| POST | `/api/trips/parse-prompt` | Turn a typed request into trip details and list what is missing |

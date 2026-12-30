@@ -1,10 +1,12 @@
 from contextlib import asynccontextmanager
 
+import httpx
 from fastapi import FastAPI, HTTPException, status
 from fastapi.middleware.cors import CORSMiddleware
 from pymongo.errors import PyMongoError
 
-from server.api import auth, users
+from server.ai.llm_service import LLMService
+from server.api import auth, trips, users
 from server.api.deps import Db
 from server.config import get_settings
 from server.database.mongo import connect, create_indexes
@@ -15,7 +17,9 @@ async def lifespan(app: FastAPI):
     client, db = connect(get_settings())
     create_indexes(db)
     app.state.db = db
-    yield
+    with httpx.Client(timeout=get_settings().llm_timeout_seconds) as http:
+        app.state.llm = LLMService(get_settings(), http)
+        yield
     client.close()
 
 
@@ -28,6 +32,7 @@ app.add_middleware(
 )
 app.include_router(auth.router)
 app.include_router(users.router)
+app.include_router(trips.router)
 
 
 @app.get("/health")

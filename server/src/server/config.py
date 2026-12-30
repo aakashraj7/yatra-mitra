@@ -22,6 +22,15 @@ class Settings(BaseSettings):
     jwt_algorithm: str = "HS256"
     jwt_expire_minutes: int = 1440
 
+    # LLM providers. A provider with an empty key is skipped.
+    nvidia_api_key: SecretStr = SecretStr("")
+    gemini_api_key: SecretStr = SecretStr("")
+    nvidia_model_fast: str = "nvidia/nemotron-3.5-lightning-30b-a3b"
+    nvidia_model_main: str = "nvidia/nemotron-3-ultra-550b-a55b"
+    gemma_model_fast: str = "gemma-4-26b-a4b-it"
+    gemma_model_main: str = "gemma-4-31b-it"
+    llm_timeout_seconds: float = 45
+
 
 @lru_cache
 def get_settings() -> Settings:
