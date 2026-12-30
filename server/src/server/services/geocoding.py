@@ -13,6 +13,8 @@ from server.services.cache import cached
 
 # A name such as "Tiruvannamalai" is both a town and a district; travellers mean the town.
 SETTLEMENTS = ("city", "town", "village", "suburb")
+# Only these are swapped for a settlement. Otherwise the top result is the best known one.
+AREAS = ("state_district", "district", "county")
 
 # Nominatim allows one request per second for the whole app.
 _lock = threading.Lock()
@@ -40,7 +42,9 @@ def _nominatim(http: httpx.Client, settings: Settings, query: str) -> dict | Non
             _last_call = time.monotonic()
     if not found:
         return None
-    place = next((p for p in found if p.get("addresstype") in SETTLEMENTS), found[0])
+    place = found[0]
+    if place.get("addresstype") in AREAS:
+        place = next((p for p in found if p.get("addresstype") in SETTLEMENTS), place)
     return {"lat": float(place["lat"]), "lon": float(place["lon"]), "name": place["display_name"]}
 
 

@@ -18,3 +18,13 @@ Needs `uv` and MongoDB running on `localhost:27017`.
 | GET | `/api/places/weather?destination=&start=&end=` | Forecast, up to 16 days ahead |
 | POST | `/api/places/travel-times` | Road times between up to 10 points |
 | GET | `/api/transport/flights?source=&destination=&day=` | Recent flight fares |
+| GET | `/api/transport/trains?source=&destination=&day=` | Direct trains |
+| GET | `/api/transport/buses?source=&destination=&day=` | Direct buses |
+
+## Timetable data
+
+Put these in `data/` (not in Git), then run `uv run python scripts/import_timetables.py`.
+
+- `stations.json`, `trains.json`: https://github.com/prasenjit-27/Indian-Railway-Data (MIT)
+- `bus_<state>.zip`: GTFS feeds from https://github.com/reclaimchennai/India_GTFS
+  (unofficial, no licence stated)

@@ -138,3 +138,12 @@ def test_serpapi_is_used_only_when_travelpayouts_has_nothing(db):
         found = flights.fares(db, http(handler), settings, "CJB", "GOI", date(2027, 1, 10))
         assert found[0]["source"] == "serpapi_google_flights"
     assert calls.count("serpapi.com") == 1
+
+
+def test_geocode_keeps_the_best_known_place(db):
+    found = [
+        {"lat": "21.6", "lon": "87.5", "display_name": "Beach", "addresstype": "railway"},
+        {"lat": "22.7", "lon": "88.5", "display_name": "Village", "addresstype": "town"},
+    ]
+    client = http(lambda r: httpx.Response(200, json=found))
+    assert geocode(db, client, SETTINGS, "Digha")["name"] == "Beach"
