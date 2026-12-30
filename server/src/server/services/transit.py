@@ -77,7 +77,9 @@ def _runs(trip: dict, service_day: date) -> bool:
     return service_day.weekday() in trip["days"] and trip["start"] <= stamp <= trip["end"]
 
 
-def buses(db: Database, source: Place, destination: Place, day: date) -> list[dict]:
+def buses(
+    db: Database, source: Place, destination: Place, day: date, limit: int | None = 20
+) -> list[dict]:
     for radius in RADII_KM:
         start = _nearby(db, "bus_stops", source, radius)
         end = _nearby(db, "bus_stops", destination, radius)
@@ -102,5 +104,5 @@ def buses(db: Database, source: Place, destination: Place, day: date) -> list[di
                 "source": "bus_timetable",
             }
         if found:
-            return sorted(found.values(), key=lambda b: b["departure"])[:20]
+            return sorted(found.values(), key=lambda b: b["departure"])[:limit]
     return []

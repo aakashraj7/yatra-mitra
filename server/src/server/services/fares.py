@@ -82,14 +82,14 @@ def _search(http: httpx.Client, settings: Settings, query: str) -> list[dict]:
     return []
 
 
-def _checked(reply: FareReply, results: list[dict]) -> dict | None:
-    """Accept a fare only if its figures really are in the page the model named."""
+def _checked(reply: FareReply, results: list[dict], km: float) -> dict | None:
+    """Accept a fare only if its figures are on the named page and plausible for the distance."""
     low, high, number = reply.min_inr, reply.max_inr or reply.min_inr, reply.result
     if low is None or number is None or not 1 <= number <= len(results):
         return None
     page = results[number - 1]
     text = page["text"].replace(",", "")
-    if not (20 <= low <= high <= 10000) or str(low) not in text or str(high) not in text:
+    if not (20 <= low <= high <= max(200, km * 4)) or str(low) not in text or str(high) not in text:
         return None
     return {"min_inr": low, "max_inr": high, "source": "web_search", "url": page["url"]}
 
@@ -112,9 +112,9 @@ def bus_fare(
         )
         reply, _ = llm.generate_json(PROMPT, f"Route: {source} to {destination}\n\n{pages}", FareReply)
         # Wrapped so that "no fare found" is saved too and not searched for again.
-        return {"fare": _checked(reply, results)}
+        return {"fare": _checked(reply, results, km)}
 
-    key = f"busfare:{source.strip().lower()}:{destination.strip().lower()}"
+    key = f"busfare2:{source.strip().lower()}:{destination.strip().lower()}"
     try:
         found = cached(db, "transport_searches", key, timedelta(hours=6), fetch)
     except (ServiceError, LLMError):

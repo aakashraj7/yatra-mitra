@@ -163,10 +163,11 @@ class FakeLlm:
         ({"min_inr": 180, "max_inr": 250, "result": 1}, "web_search"),
         ({"min_inr": 99, "max_inr": 99, "result": 1}, "estimated"),  # not on the page
         ({}, "estimated"),
+        ({"min_inr": 4124, "max_inr": 4124, "result": 1}, "estimated"),  # too dear for 200 km
     ],
 )
 def test_bus_fare_must_be_written_on_the_page(db, reply, source):
-    page = {"url": "https://example.com", "content": "Fares from Rs 180 to Rs 250"}
+    page = {"url": "https://example.com", "content": "Fares from Rs 180 to Rs 250, tour 4124"}
     client = http(lambda r: httpx.Response(200, json={"results": [page]}))
     settings = SETTINGS.model_copy(update={"tavily_api_key": SecretStr("t")})
     fare = fares.bus_fare(db, client, settings, FakeLlm(**reply), "A", "B", 200)

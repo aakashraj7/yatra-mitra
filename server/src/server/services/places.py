@@ -22,7 +22,8 @@ SKIP = ("tourism.attraction.artwork", "tourism.attraction.clock")
 
 
 def _search(
-    http: httpx.Client, settings: Settings, categories: str, lat: float, lon: float, radius_km: int
+    http: httpx.Client, settings: Settings, categories: str, lat: float, lon: float, radius_km: int,
+    limit: int = 100,
 ) -> list[dict]:
     key = settings.geoapify_api_key.get_secret_value()
     if not key:
@@ -36,7 +37,7 @@ def _search(
             "categories": categories,
             "filter": f"circle:{lon},{lat},{radius_km * 1000}",
             "bias": f"proximity:{lon},{lat}",
-            "limit": 100,
+            "limit": limit,
             "lang": "en",
             "apiKey": key,
         },
@@ -50,11 +51,17 @@ def _is_notable(place: dict) -> bool:
     return any(k in raw or k in place.get("wiki_and_media", {}) for k in ("wikidata", "wikipedia"))
 
 
+def _fame(place: dict) -> int:
+    """Famous places have their name recorded in many languages."""
+    raw = place.get("datasource", {}).get("raw", {})
+    return sum(key.startswith("name:") for key in raw)
+
+
 def clean(found: list[dict], limit: int) -> list[dict]:
     """Drop unnamed, unwanted and repeated places; notable ones come first."""
     seen: set[str] = set()
     result = []
-    for place in sorted(found, key=lambda p: not _is_notable(p)):
+    for place in sorted(found, key=lambda p: (not _is_notable(p), -_fame(p))):
         name = (place.get("name") or "").strip()
         entry_id = place.get("datasource", {}).get("raw", {}).get("wikidata")
         categories = place.get("categories", [])
@@ -65,6 +72,9 @@ def clean(found: list[dict], limit: int) -> list[dict]:
             continue
         # Hill country has hundreds of named peaks; keep only the well-known ones.
         if "natural.mountain.peak" in categories and not _is_notable(place):
+            continue
+        # Ordinary graves are tagged as sights too, including some for pet animals.
+        if "tourism.sights.memorial.tomb" in categories and not _is_notable(place):
             continue
         seen.add(name.lower())
         if entry_id:
@@ -87,12 +97,12 @@ def attractions(
     db: Database, http: httpx.Client, settings: Settings, lat: float, lon: float
 ) -> list[dict]:
     def fetch() -> list[dict]:
-        sights = _search(http, settings, ATTRACTIONS, lat, lon, 40)
-        worship = filter(_is_notable, _search(http, settings, WORSHIP, lat, lon, 40))
+        sights = _search(http, settings, ATTRACTIONS, lat, lon, 40, 500)
+        worship = filter(_is_notable, _search(http, settings, WORSHIP, lat, lon, 40, 500))
         nearest_first = sorted([*sights, *worship], key=lambda p: p.get("distance", 0))
         return clean(nearest_first, 30)
 
-    return cached(db, "search_logs", f"attractions:{point_key(lat, lon)}", timedelta(days=30), fetch)
+    return cached(db, "search_logs", f"attractions3:{point_key(lat, lon)}", timedelta(days=30), fetch)
 
 
 def hotels(

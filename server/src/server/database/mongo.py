@@ -18,5 +18,6 @@ def connect(settings: Settings) -> tuple[MongoClient, Database]:
 
 def create_indexes(db: Database) -> None:
     db.users.create_index("email", unique=True)
+    db.trips.create_index("user_id")
     for name in COLLECTIONS:
         db[name].create_index("expires_at", expireAfterSeconds=0)
