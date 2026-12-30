@@ -30,6 +30,10 @@ class ExtractedTrip(TripDetails):
     outside_india: bool = False
 
 
+class ChatRequest(BaseModel):
+    message: str = Field(min_length=2, max_length=500)
+
+
 class ParsePromptRequest(BaseModel):
     prompt: str = Field(min_length=3, max_length=1000)
     # Details from an earlier reply, so the user only has to type what was missing.

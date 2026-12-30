@@ -8,7 +8,8 @@ from server.ai.extractor import extract_trip, merge, missing_fields, today_in_in
 from server.ai.llm_service import LLMError, LLMService
 from server.api.deps import AppSettings, CurrentUser, Db
 from server.api.places import Http
-from server.models.trip import ParsePromptRequest, ParsePromptResponse, TripDetails
+from server.models.trip import ChatRequest, ParsePromptRequest, ParsePromptResponse, TripDetails
+from server.optimization.editor import apply_edit
 from server.optimization.planner import PlanError, plan_trip
 
 router = APIRouter(prefix="/api/trips", tags=["trips"])
@@ -94,11 +95,53 @@ def list_trips(user: CurrentUser, db: Db) -> list[dict]:
     ]
 
 
-@router.get("/{trip_id}")
-def get_trip(trip_id: str, user: CurrentUser, db: Db) -> dict:
+def _own_trip(trip_id: str, user: dict, db) -> dict:
     found = None
     if ObjectId.is_valid(trip_id):
         found = db.trips.find_one({"_id": ObjectId(trip_id), "user_id": user["_id"]})
     if found is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Trip not found")
-    return _public(found)
+    return found
+
+
+@router.get("/{trip_id}")
+def get_trip(trip_id: str, user: CurrentUser, db: Db) -> dict:
+    return _public(_own_trip(trip_id, user, db))
+
+
+@router.get("/{trip_id}/chat")
+def chat_history(trip_id: str, user: CurrentUser, db: Db) -> list[dict]:
+    trip = _own_trip(trip_id, user, db)
+    found = db.conversations.find({"trip_id": trip["_id"]}, {"_id": 0, "role": 1, "text": 1})
+    return list(found.sort("_id", 1).limit(100))
+
+
+@router.post("/{trip_id}/chat")
+def chat(
+    trip_id: str,
+    body: ChatRequest,
+    user: CurrentUser,
+    db: Db,
+    http: Http,
+    settings: AppSettings,
+    llm: Annotated[LLMService, Depends(get_llm)],
+) -> dict:
+    saved = _own_trip(trip_id, user, db)
+    try:
+        changes, reply = apply_edit(
+            db, http, settings, llm, saved, body.message, today_in_india()
+        )
+    except LLMError:
+        raise HTTPException(
+            status.HTTP_503_SERVICE_UNAVAILABLE, "The AI service is unavailable. Try again."
+        ) from None
+    if changes:
+        db.trips.update_one({"_id": saved["_id"]}, {"$set": changes})
+        saved |= changes
+    db.conversations.insert_many(
+        [
+            {"trip_id": saved["_id"], "user_id": user["_id"], "role": role, "text": text}
+            for role, text in (("user", body.message), ("assistant", reply))
+        ]
+    )
+    return {**_public(saved), "reply": reply}

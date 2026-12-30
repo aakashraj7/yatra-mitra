@@ -77,3 +77,10 @@ ul.notice { padding-left: 2rem; }
 .budget td + td { text-align: right; }
 .total { font-weight: 700; }
 .dot { display: inline-block; width: 10px; height: 10px; border-radius: 50%; margin-right: 0.4rem; }
+
+.chat { display: flex; flex-direction: column; gap: 0.4rem; max-height: 260px; overflow-y: auto; }
+.bubble { margin: 0; padding: 0.45rem 0.75rem; border-radius: 12px; max-width: 85%; }
+.bubble.user { align-self: flex-end; background: var(--accent); color: #fff; }
+.bubble.assistant { align-self: flex-start; background: #f1ede6; }
+.chat-form { display: flex; gap: 0.5rem; margin-top: 0.5rem; }
+.chat-form input { margin: 0; }

@@ -103,19 +103,17 @@ def split_days(places: list[dict], times: list[list[dict]], days: int) -> tuple[
             "apart by road, so they are on different days."
         )
 
-    result = []
-    for route in plan:
-        legs = list(zip([0, *route], [*route, 0]))
-        result.append(
-            {
-                "places": [places[i - 1] for i in route],
-                "travel_minutes": sum(minutes(a, b) for a, b in legs),
-                "travel_km": round(sum(times[a][b]["km"] for a, b in legs), 1),
-                "times_estimated": any(times[a][b]["source"] == "estimated" for a, b in legs),
-            }
-        )
-    result += [
-        {"places": [], "travel_minutes": 0, "travel_km": 0.0, "times_estimated": False}
-        for _ in range(days - len(result))
-    ]
+    result = [day_summary([places[i - 1] for i in route], route, times) for route in plan]
+    result += [day_summary([], [], times) for _ in range(days - len(result))]
     return result, warnings
+
+
+def day_summary(places: list[dict], rows: list[int], times: list[list[dict]]) -> dict:
+    """One day: from the stay through the matrix rows given, and back."""
+    legs = list(zip([0, *rows], [*rows, 0])) if rows else []
+    return {
+        "places": places,
+        "travel_minutes": sum(times[a][b]["minutes"] for a, b in legs),
+        "travel_km": round(sum(times[a][b]["km"] for a, b in legs), 1),
+        "times_estimated": any(times[a][b]["source"] == "estimated" for a, b in legs),
+    }

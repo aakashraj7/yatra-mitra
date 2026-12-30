@@ -104,8 +104,12 @@ def _journeys(
 
 
 def plan_trip(
-    db: Database, http: httpx.Client, settings: Settings, llm: LLMService, trip: TripDetails
+    db: Database, http: httpx.Client, settings: Settings, llm: LLMService, trip: TripDetails,
+    keep: list[list[dict]] | None = None,
+    excluded: set[str] = frozenset(),
+    skipped_hotels: set[str] = frozenset(),
 ) -> dict:
+    """keep fixes the places of each day, as when an existing plan is edited."""
     days = (trip.end_date - trip.start_date).days + 1 if trip.end_date else trip.duration_days
     end_date = trip.start_date + timedelta(days=days - 1)
     try:
@@ -123,22 +127,37 @@ def plan_trip(
     except ServiceError:
         raise PlanError("Place search is unavailable. Try again.") from None
     try:
-        hotels = places.hotels(db, http, settings, town["lat"], town["lon"])[:3]
+        nearby = places.hotels(db, http, settings, town["lat"], town["lon"])
+        hotels = ([h for h in nearby if h["name"] not in skipped_hotels] or nearby)[:3]
     except ServiceError:
         hotels = []
-    ranked = rank_places(db, llm, trip.destination, trip.category, found) if found else None
-    chosen = route_optimizer.shortlist(
-        ranked or found,
-        trip.category,
-        days * route_optimizer.PLACES_PER_DAY,
-        ranked_already=ranked is not None,
-    )
     stay = hotels[0] if hotels else town
-    points = [(stay["lat"], stay["lon"]), *((p["lat"], p["lon"]) for p in chosen)]
-    times = _road_times(db, http, settings, points)
-    plan, day_warnings = route_optimizer.split_days(chosen, times, days)
+    home_point = (stay["lat"], stay["lon"])
+    if keep is None:
+        found = [p for p in found if p["name"] not in excluded]
+        ranked = rank_places(db, llm, trip.destination, trip.category, found) if found else None
+        chosen = route_optimizer.shortlist(
+            ranked or found,
+            trip.category,
+            days * route_optimizer.PLACES_PER_DAY,
+            ranked_already=ranked is not None,
+        )
+        points = [home_point, *((p["lat"], p["lon"]) for p in chosen)]
+        times = _road_times(db, http, settings, points)
+        plan, day_warnings = route_optimizer.split_days(chosen, times, days)
+    else:
+        chosen = [p for day in keep for p in day]
+        points = [home_point, *((p["lat"], p["lon"]) for p in chosen)]
+        times = _road_times(db, http, settings, points)
+        plan, day_warnings, row = [], [], 1
+        for number, day in enumerate(keep, start=1):
+            summary = route_optimizer.day_summary(day, list(range(row, row + len(day))), times)
+            row += len(day)
+            plan.append(summary)
+            if summary["travel_minutes"] > route_optimizer.MAX_DAY_MINUTES:
+                day_warnings.append(f"Day {number} now has a lot of time on the road.")
     warnings += day_warnings
-    if any(not day["places"] for day in plan):
+    if keep is None and any(not day["places"] for day in plan):
         warnings.append("Some days are left free because there are not enough places to fill them.")
 
     try:

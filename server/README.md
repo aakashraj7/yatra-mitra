@@ -16,6 +16,7 @@ Needs `uv` and MongoDB running on `localhost:27017`.
 | POST | `/api/trips/parse-prompt` | Turn a typed request into trip details and list what is missing |
 | POST | `/api/trips/generate` | Plan a trip: days, transport, hotels, budget, warnings |
 | GET | `/api/trips`, `/api/trips/{id}` | Your saved trips |
+| GET, POST | `/api/trips/{id}/chat` | Change a plan by typing, and see earlier messages |
 | GET | `/api/places/search?destination=` | Attractions and hotels |
 | GET | `/api/places/weather?destination=&start=&end=` | Forecast, up to 16 days ahead |
 | POST | `/api/places/travel-times` | Road times between up to 10 points |

@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { useParams } from 'react-router-dom'
 import { api, errorText } from '../api'
 import BudgetChart from '../components/BudgetChart'
+import Chat from '../components/Chat'
 import TripMap from '../components/TripMap'
 import { dayColour, duration, prettyDate, rupees } from '../format'
 
@@ -76,6 +77,8 @@ export default function Trip() {
           ))}
         </ul>
       )}
+
+      <Chat key={id} tripId={id} onChange={setSaved} />
 
       <h2>Day by day</h2>
       {days.map((day) => (
