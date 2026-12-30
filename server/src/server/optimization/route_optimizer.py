@@ -30,14 +30,19 @@ def _same_sight(a: dict, b: dict) -> bool:
     )
 
 
-def shortlist(places: list[dict], category: str | None, limit: int) -> list[dict]:
-    """Best places first. Unknown places that are only tagged "attraction" are dropped."""
+def shortlist(
+    places: list[dict], category: str | None, limit: int, ranked_already: bool = False
+) -> list[dict]:
+    """Best places first. Without an AI ranking, unknown places only tagged "attraction"
+    are dropped and the rest are ordered here."""
     useful = [p for p in places if p["notable"] or _has(p, SIGHT_WORDS)]
     favourite = FAVOURITES.get(category or "", ())
     ranked = sorted(
         enumerate(useful),
         key=lambda item: -(2 * item[1]["notable"] + _has(item[1], favourite) - item[0] / 100),
     )
+    if ranked_already:
+        ranked = list(enumerate(places))
     chosen: list[dict] = []
     for _, place in ranked:
         if len(chosen) < limit and not any(_same_sight(place, other) for other in chosen):

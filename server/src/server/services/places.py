@@ -15,7 +15,7 @@ ATTRACTIONS = (
 )
 # Temples, churches and mosques are listed separately from sights. There are thousands,
 # so only well-known ones are kept.
-WORSHIP = "religion.place_of_worship"
+WORSHIP = "religion.place_of_worship,natural.water"  # Lakes and dams too.
 HOTELS = "accommodation.hotel,accommodation.guest_house,accommodation.motel,accommodation.hostel"
 # Statues and street art drown out real sights.
 SKIP = ("tourism.attraction.artwork", "tourism.attraction.clock")
@@ -100,9 +100,10 @@ def attractions(
         sights = _search(http, settings, ATTRACTIONS, lat, lon, 40, 500)
         worship = filter(_is_notable, _search(http, settings, WORSHIP, lat, lon, 40, 500))
         nearest_first = sorted([*sights, *worship], key=lambda p: p.get("distance", 0))
-        return clean(nearest_first, 30)
+        # A long list, so the ranking step has the famous ones to choose from.
+        return clean(nearest_first, 80)
 
-    return cached(db, "search_logs", f"attractions3:{point_key(lat, lon)}", timedelta(days=30), fetch)
+    return cached(db, "search_logs", f"attractions4:{point_key(lat, lon)}", timedelta(days=30), fetch)
 
 
 def hotels(

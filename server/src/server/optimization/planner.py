@@ -10,6 +10,7 @@ from server.ai.llm_service import LLMService
 from server.config import Settings
 from server.models.trip import TripDetails
 from server.optimization import budget_calculator, route_optimizer, transport_ranker
+from server.optimization.place_ranker import rank_places
 from server.services import fares, flights, places, routing, transit, weather
 from server.services.base import ServiceError
 from server.services.geocoding import geocode
@@ -125,8 +126,12 @@ def plan_trip(
         hotels = places.hotels(db, http, settings, town["lat"], town["lon"])[:3]
     except ServiceError:
         hotels = []
+    ranked = rank_places(db, llm, trip.destination, trip.category, found) if found else None
     chosen = route_optimizer.shortlist(
-        found, trip.category, days * route_optimizer.PLACES_PER_DAY
+        ranked or found,
+        trip.category,
+        days * route_optimizer.PLACES_PER_DAY,
+        ranked_already=ranked is not None,
     )
     stay = hotels[0] if hotels else town
     points = [(stay["lat"], stay["lon"]), *((p["lat"], p["lon"]) for p in chosen)]

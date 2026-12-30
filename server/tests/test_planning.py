@@ -1,4 +1,6 @@
+from server.ai.llm_service import LLMError
 from server.optimization import budget_calculator, route_optimizer, transport_ranker
+from server.optimization.place_ranker import rank_places
 
 
 def place(name, lat, notable=True, categories=("tourism.sights",)):
@@ -62,3 +64,31 @@ def test_a_place_too_far_for_a_day_trip_is_left_out():
     days, warnings = route_optimizer.split_days(places, times, 2)
     assert [p["name"] for d in days for p in d["places"]] == ["Near"]
     assert warnings[0].startswith("Left out Reserve")
+
+
+class FakeLlm:
+    def generate_json(self, system, user, schema, tier):
+        return schema(order=[2, 99, 2, 1]), "fake"
+
+
+class DownLlm:
+    def generate_json(self, system, user, schema, tier):
+        raise LLMError("down")
+
+
+class NoCache:
+    def __getitem__(self, name):
+        return self
+
+    def find_one(self, query):
+        return None
+
+    def replace_one(self, *args, **kwargs):
+        pass
+
+
+def test_the_llm_can_only_reorder_real_places():
+    places = [place("Small shrine", 1), place("Famous lake", 2)]
+    picked = rank_places(NoCache(), FakeLlm(), "Town", None, places)
+    assert [p["name"] for p in picked] == ["Famous lake", "Small shrine"]
+    assert rank_places(NoCache(), DownLlm(), "Town", None, places) is None
