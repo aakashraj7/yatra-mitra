@@ -8,8 +8,12 @@ authors = [
 ]
 requires-python = ">=3.11"
 dependencies = [
+    "bcrypt>=5.1.0",
     "fastapi>=0.168.1",
     "pydantic-settings>=2.16.4",
+    "pydantic[email]>=2.14.4",
+    "pyjwt>=2.15.1",
+    "pymongo>=4.20.3",
     "uvicorn[standard]>=0.57.0",
 ]
 
@@ -19,3 +23,9 @@ server = "server:main"
 [build-system]
 requires = ["uv_build>=0.12.7,<0.13.0"]
 build-backend = "uv_build"
+
+[dependency-groups]
+dev = [
+    "httpx>=0.29.0",
+    "pytest>=9.2.0",
+]

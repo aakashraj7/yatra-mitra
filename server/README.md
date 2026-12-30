@@ -1,0 +1,15 @@
+# YatraMitra server
+
+Needs `uv` and MongoDB running on `localhost:27017`.
+
+1. Copy `.env.example` to `.env` (skip if you already have one) and set `JWT_SECRET_KEY`.
+2. `uv sync`
+3. `uv run server` starts the API on http://127.0.0.1:8000 (interactive docs at `/docs`).
+4. `uv run pytest` runs the tests against a temporary database.
+
+| Method | Path | Purpose |
+| :--- | :--- | :--- |
+| GET | `/health` | Server and database check |
+| POST | `/api/auth/register` | Create an account, returns a token |
+| POST | `/api/auth/login` | Returns a token |
+| GET | `/api/users/profile` | Logged-in user (`Authorization: Bearer <token>`) |

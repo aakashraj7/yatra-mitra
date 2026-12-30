@@ -1,0 +1,19 @@
+from pymongo import MongoClient
+from pymongo.database import Database
+
+from server.config import Settings
+
+DEFAULT_DB_NAME = "ai_trip_planner"
+
+
+def connect(settings: Settings) -> tuple[MongoClient, Database]:
+    """Open the MongoDB client. Fails fast if the server is not reachable."""
+    client: MongoClient = MongoClient(
+        settings.mongodb_uri, serverSelectionTimeoutMS=5000, tz_aware=True
+    )
+    client.admin.command("ping")
+    return client, client.get_default_database(default=DEFAULT_DB_NAME)
+
+
+def create_indexes(db: Database) -> None:
+    db.users.create_index("email", unique=True)

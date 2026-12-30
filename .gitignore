@@ -1,1 +1,6 @@
 complete plan.md
+
+# Secrets
+.env
+.env.*
+!.env.example
