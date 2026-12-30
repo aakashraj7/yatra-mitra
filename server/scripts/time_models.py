@@ -18,7 +18,8 @@ PROMPTS = [
 
 settings = get_settings()
 # NVIDIA only, so a slow or failing model is not hidden by the fallback.
-base = settings.model_copy(update={"gemini_api_key": type(settings.gemini_api_key)("")})
+empty = type(settings.gemini_api_key)("")
+base = settings.model_copy(update={"gemini_api_key": empty, "groq_api_key": empty})
 
 with httpx.Client(timeout=90) as http:
     for name in (base.nvidia_model_fast, base.nvidia_model_main):

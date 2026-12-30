@@ -1,4 +1,4 @@
-"""Ask an LLM for JSON: NVIDIA first, Gemma if NVIDIA fails."""
+"""Ask an LLM for JSON: NVIDIA first, then Gemini Flash-Lite, then Groq."""
 
 import json
 import logging
@@ -10,6 +10,7 @@ from pydantic import BaseModel, ValidationError
 from server.config import Settings
 
 NVIDIA_URL = "https://integrate.api.nvidia.com/v1/chat/completions"
+GROQ_URL = "https://api.groq.com/openai/v1/chat/completions"
 GEMINI_URL = "https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent"
 
 Tier = Literal["fast", "main"]
@@ -41,7 +42,8 @@ class LLMService:
         s = self.settings
         providers = [
             (s.nvidia_api_key, getattr(s, f"nvidia_model_{tier}"), self._nvidia),
-            (s.gemini_api_key, getattr(s, f"gemma_model_{tier}"), self._gemma),
+            (s.gemini_api_key, s.gemini_model, self._gemini),
+            (s.groq_api_key, s.groq_model, self._groq),
         ]
         for key, model, call in providers:
             if not key.get_secret_value():
@@ -58,8 +60,18 @@ class LLMService:
         raise LLMError("No LLM provider could answer")
 
     def _nvidia(self, key: str, model: str, system: str, user: str) -> str:
+        return self._chat(
+            NVIDIA_URL, key, model, system, user,
+            max_tokens=4096, chat_template_kwargs={"enable_thinking": False},
+        )
+
+    def _groq(self, key: str, model: str, system: str, user: str) -> str:
+        return self._chat(GROQ_URL, key, model, system, user)
+
+    def _chat(self, url: str, key: str, model: str, system: str, user: str, **extra) -> str:
+        """OpenAI-style chat call, used by both NVIDIA and Groq."""
         response = self.http.post(
-            NVIDIA_URL,
+            url,
             headers={"Authorization": f"Bearer {key}"},
             json={
                 "model": model,
@@ -68,24 +80,20 @@ class LLMService:
                     {"role": "user", "content": user},
                 ],
                 "temperature": 0.1,
-                "max_tokens": 4096,
-                "chat_template_kwargs": {"enable_thinking": False},
+                **extra,
             },
         )
         response.raise_for_status()
         return response.json()["choices"][0]["message"]["content"] or ""
 
-    def _gemma(self, key: str, model: str, system: str, user: str) -> str:
+    def _gemini(self, key: str, model: str, system: str, user: str) -> str:
         response = self.http.post(
             GEMINI_URL.format(model=model),
             headers={"x-goog-api-key": key},
             json={
                 "systemInstruction": {"parts": [{"text": system}]},
                 "contents": [{"role": "user", "parts": [{"text": user}]}],
-                "generationConfig": {
-                    "temperature": 0.1,
-                    "thinkingConfig": {"thinkingLevel": "minimal"},
-                },
+                "generationConfig": {"temperature": 0.1, "responseMimeType": "application/json"},
             },
         )
         response.raise_for_status()

@@ -12,9 +12,13 @@ from server.models.trip import ExtractedTrip, TripDetails
 TODAY = date(2026, 1, 10)
 
 
-def service(handler, nvidia="n-key", gemini="g-key"):
+def service(handler, nvidia="n-key", gemini="g-key", groq="q-key"):
     settings = Settings(
-        _env_file=None, jwt_secret_key="x" * 32, nvidia_api_key=nvidia, gemini_api_key=gemini
+        _env_file=None,
+        jwt_secret_key="x" * 32,
+        nvidia_api_key=nvidia,
+        gemini_api_key=gemini,
+        groq_api_key=groq,
     )
     return LLMService(settings, httpx.Client(transport=httpx.MockTransport(handler)))
 
@@ -23,7 +27,7 @@ def nvidia_reply(text):
     return httpx.Response(200, json={"choices": [{"message": {"content": text}}]})
 
 
-def gemma_reply(text):
+def gemini_reply(text):
     parts = [{"text": "thinking {", "thought": True}, {"text": text}]
     return httpx.Response(200, json={"candidates": [{"content": {"parts": parts}}]})
 
@@ -37,14 +41,24 @@ def test_nvidia_answers_with_fenced_json():
     assert trip.members == 4 and model.startswith("nvidia/")
 
 
-def test_falls_back_to_gemma_on_rate_limit():
+def test_falls_back_to_gemini_on_rate_limit():
     def handler(request):
         if "nvidia" in request.url.host:
             return httpx.Response(429)
-        return gemma_reply(json.dumps({"destination": "Ooty"}))
+        return gemini_reply(json.dumps({"destination": "Ooty"}))
 
     trip, model = ask(service(handler))
-    assert trip.destination == "Ooty" and model.startswith("gemma")
+    assert trip.destination == "Ooty" and model.startswith("gemini")
+
+
+def test_falls_back_to_groq_last():
+    def handler(request):
+        if "groq" in request.url.host:
+            return nvidia_reply('{"members": 3}')
+        return httpx.Response(503)
+
+    trip, model = ask(service(handler))
+    assert trip.members == 3 and model.startswith("openai/")
 
 
 def test_invalid_reply_is_retried_once():
@@ -62,12 +76,12 @@ def test_error_when_everything_fails():
 
     with pytest.raises(LLMError):
         ask(service(handler))
-    assert len(calls) == 2
+    assert len(calls) == 3
 
 
 def test_provider_without_key_is_skipped():
     with pytest.raises(LLMError):
-        ask(service(lambda r: pytest.fail("must not be called"), nvidia="", gemini=""))
+        ask(service(lambda r: pytest.fail("must not be called"), nvidia="", gemini="", groq=""))
 
 
 def test_redact():

@@ -25,10 +25,11 @@ class Settings(BaseSettings):
     # LLM providers. A provider with an empty key is skipped.
     nvidia_api_key: SecretStr = SecretStr("")
     gemini_api_key: SecretStr = SecretStr("")
+    groq_api_key: SecretStr = SecretStr("")
     nvidia_model_fast: str = "nvidia/nemotron-3.5-lightning-30b-a3b"
     nvidia_model_main: str = "nvidia/nemotron-3-ultra-550b-a55b"
-    gemma_model_fast: str = "gemma-4-26b-a4b-it"
-    gemma_model_main: str = "gemma-4-31b-it"
+    gemini_model: str = "gemini-3.1-flash-lite"
+    groq_model: str = "openai/gpt-oss-20b"
     llm_timeout_seconds: float = 45
 
 
