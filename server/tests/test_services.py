@@ -51,7 +51,7 @@ def test_geocode_shares_one_entry_for_similar_names(db):
 
     def handler(request):
         calls.append(request)
-        return httpx.Response(200, json=[{"lat": "11.4", "lon": "76.7", "display_name": "Ooty"}])
+        return httpx.Response(200, json=[{"lat": "11.4", "lon": "76.7", "display_name": "Ooty", "category": "place"}])
 
     client = http(handler)
     for name in ("Ooty", "  ooty ", "OOTY"):
@@ -105,8 +105,8 @@ def test_errors_do_not_leak_keys(db):
 
 def test_geocode_prefers_the_town_over_the_district(db):
     found = [
-        {"lat": "12.6", "lon": "79.1", "display_name": "District", "addresstype": "state_district"},
-        {"lat": "12.2", "lon": "79.0", "display_name": "Town", "addresstype": "city"},
+        {"lat": "12.6", "lon": "79.1", "display_name": "District", "category": "boundary", "addresstype": "state_district"},
+        {"lat": "12.2", "lon": "79.0", "display_name": "Town", "category": "boundary", "addresstype": "city"},
     ]
     client = http(lambda r: httpx.Response(200, json=found))
     assert geocode(db, client, SETTINGS, "Tiruvannamalai")["name"] == "Town"
@@ -142,8 +142,8 @@ def test_serpapi_is_used_only_when_travelpayouts_has_nothing(db):
 
 def test_geocode_keeps_the_best_known_place(db):
     found = [
-        {"lat": "21.6", "lon": "87.5", "display_name": "Beach", "addresstype": "railway"},
-        {"lat": "22.7", "lon": "88.5", "display_name": "Village", "addresstype": "town"},
+        {"lat": "21.6", "lon": "87.5", "display_name": "Beach", "category": "railway", "addresstype": "railway"},
+        {"lat": "22.7", "lon": "88.5", "display_name": "Village", "category": "boundary", "addresstype": "town"},
     ]
     client = http(lambda r: httpx.Response(200, json=found))
     assert geocode(db, client, SETTINGS, "Digha")["name"] == "Beach"
@@ -178,3 +178,13 @@ def test_train_fare_class_follows_the_train_type():
     assert fares.train_fare(500, "Vaigai SF Exp")["class"] == "SL"
     assert fares.train_fare(500, "Mysuru Shatabdi Express")["class"] == "CC"
     assert fares.train_fare(500, "Delhi Rajdhani")["source"] == "estimated"
+
+
+def test_foreign_cities_and_shops_are_not_destinations(db):
+    def handler(request):
+        return httpx.Response(200, json=[{"lat": "1", "lon": "1", "display_name": "Shop", "category": "shop"}])
+
+    with httpx.Client(transport=httpx.MockTransport(handler)) as http:
+        quiet = Settings(_env_file=None, jwt_secret="x" * 32, geoapify_api_key="")
+        assert geocode(db, http, quiet, "Paris") is None
+        assert geocode(db, http, quiet, "Some Shop Name") is None

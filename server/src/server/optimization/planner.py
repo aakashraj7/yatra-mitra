@@ -120,6 +120,9 @@ def plan_trip(
     if not home or not town:
         missing = trip.source if not home else trip.destination
         raise PlanError(f"Could not find '{missing}' in India")
+    # About 10 km: the same town, so there is no journey to plan.
+    if abs(home["lat"] - town["lat"]) < 0.09 and abs(home["lon"] - town["lon"]) < 0.09:
+        raise PlanError("The start and destination are the same place. Pick a different destination.")
 
     warnings: list[str] = []
     try:

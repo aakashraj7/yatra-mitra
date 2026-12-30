@@ -15,6 +15,15 @@ from server.services.cache import cached
 SETTLEMENTS = ("city", "town", "village", "suburb")
 # Only these are swapped for a settlement. Otherwise the top result is the best known one.
 AREAS = ("state_district", "district", "county")
+# Only these kinds of match are destinations: not a shop named "Paris" or a river "Dubai Nadi".
+DESTINATIONS = ("boundary", "place", "natural", "tourism", "historic", "leisure", "railway")
+
+# India has small villages with these names, but someone typing them means abroad.
+ABROAD = {
+    "paris", "london", "dubai", "singapore", "new york", "bangkok", "tokyo", "rome", "bali",
+    "maldives", "kathmandu", "colombo", "switzerland", "thailand", "malaysia", "america",
+    "usa", "europe", "australia", "canada",
+}
 
 # Nominatim allows one request per second for the whole app.
 _lock = threading.Lock()
@@ -40,6 +49,11 @@ def _nominatim(http: httpx.Client, settings: Settings, query: str) -> dict | Non
             )
         finally:
             _last_call = time.monotonic()
+    found = [
+        p
+        for p in found
+        if p.get("category") in DESTINATIONS and p.get("addresstype") != "local_authority"
+    ]
     if not found:
         return None
     place = found[0]
@@ -62,12 +76,16 @@ def _geoapify(http: httpx.Client, settings: Settings, query: str) -> dict | None
     if not found:
         return None
     place = found[0]["properties"]
+    if place.get("result_type") in ("amenity", "building", "street"):
+        return None
     return {"lat": place["lat"], "lon": place["lon"], "name": place["formatted"]}
 
 
 def geocode(db: Database, http: httpx.Client, settings: Settings, name: str) -> dict | None:
     """Return {lat, lon, name} for a place in India, or None if there is no such place."""
     query = normalise(name)
+    if query in ABROAD:
+        return None
 
     def fetch() -> dict | None:
         try:
@@ -77,4 +95,4 @@ def geocode(db: Database, http: httpx.Client, settings: Settings, name: str) -> 
             pass
         return _geoapify(http, settings, query)
 
-    return cached(db, "geocode_cache", query, None, fetch)
+    return cached(db, "geocode_cache", f"v4:{query}", None, fetch)

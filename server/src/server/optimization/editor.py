@@ -99,6 +99,23 @@ STAY_WORDS = re.compile(r"hotel|stay|room|lodg|resort|accommod|cheap|luxur", re.
 MAX_PLACE_CHANGES = 5
 
 
+def _mentions(message: str, pattern: str) -> bool:
+    return re.search(pattern, message, re.IGNORECASE) is not None
+
+
+DAYS_WORDS = r"(\d+|a|one|two|three|more|extra|another)\s+(more\s+|extra\s+)?(day|night)s?\b|\bdays\b|week|longer|shorter|extend|shorten"
+DATE_WORDS = (
+    r"\b(start|date|leav|postpone|prepone|shift|tomorrow|today|next|mon|tue|wed|thu|fri|sat|sun|"
+    r"jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)|\d(st|nd|rd|th)\b"
+)
+MODE_WORDS = r"\b(bus|train|rail|flight|fly|plane|air|any|travel|transport)"
+BUDGET_WORDS = r"budget|money|spend|cost|rupee|\brs\b|₹|\d\s*k\b"
+# Plain numbers are read in code, so a model that misses them does not matter.
+BUDGET_NUMBER = r"budget\D{0,20}?(\d[\d,]*)\s*(k\b)?"
+PEOPLE_NUMBER = r"(\d+)\s*(people|persons?|members|travell?ers|adults|of us)"
+REMOVE_ALL = r"\b(remove|delete|clear|drop)\b.*\b(all|every|everything)\b"
+
+
 def only_what_was_asked(edit: Edit, message: str) -> Edit:
     """Models sometimes add changes nobody asked for, so check them against the message."""
     said = {word for word in re.findall(r"\w+", message.lower()) if len(word) > 3}
@@ -108,10 +125,37 @@ def only_what_was_asked(edit: Edit, message: str) -> Edit:
         for name in edit.add_places
         if any(word in name.lower() or word.rstrip("s") in name.lower() for word in said)
     ][:MAX_PLACE_CHANGES]
-    edit.remove_places = edit.remove_places[:MAX_PLACE_CHANGES]
     if not STAY_WORDS.search(message):
         edit.stay = None
+    if not _mentions(message, DAYS_WORDS):
+        edit.duration_days = None
+    if not _mentions(message, DATE_WORDS):
+        edit.start_date = None
+    if not _mentions(message, MODE_WORDS):
+        edit.travel_mode = None
+    if not _mentions(message, BUDGET_WORDS):
+        edit.budget_inr = None
+    if edit.budget_inr is None and (found := re.search(BUDGET_NUMBER, message, re.IGNORECASE)):
+        edit.budget_inr = int(found[1].replace(",", "")) * (1000 if found[2] else 1)
+    if edit.members is None and (found := re.search(PEOPLE_NUMBER, message, re.IGNORECASE)):
+        edit.members = int(found[1])
+    # Some models repeat the whole request back as "unsupported" even when it was read.
+    read = edit.budget_inr is not None or edit.members is not None
+    if read and (edit.unsupported or "").strip().lower() == message.strip().lower():
+        edit.unsupported = None
     return edit
+
+
+def places_to_remove(edit: Edit, message: str, days: list[dict]) -> tuple[list[str], str | None]:
+    """The names to remove, and a note if some had to be left."""
+    if _mentions(message, REMOVE_ALL):
+        day = re.search(r"\bday\s*(\d+)", message, re.IGNORECASE)
+        chosen = [d for d in days if not day or d["day"] == int(day[1])]
+        return [p["name"] for d in chosen for p in d["places"]], None
+    if len(edit.remove_places) <= MAX_PLACE_CHANGES:
+        return edit.remove_places, None
+    note = f"I remove at most {MAX_PLACE_CHANGES} places at a time, so the others are still there."
+    return edit.remove_places[:MAX_PLACE_CHANGES], note
 
 
 def read_request(
@@ -152,6 +196,8 @@ def apply_edit(
     available = [p["name"] for p in spare.values()][:40]
     edit = only_what_was_asked(read_request(llm, message, plan, available, today), message)
 
+    if _mentions(message, r"\byesterday\b"):
+        return None, "That date is in the past. Pick today or a later date."
     notes: list[str] = []
     changed: list[str] = []
     for field, label in (
@@ -163,7 +209,8 @@ def apply_edit(
         value = getattr(edit, field)
         if value is not None and value != getattr(trip, field):
             if field in ("budget_inr", "members") and not 1 <= value <= (100 if field == "members" else 10**8):
-                notes.append(f"{label.capitalize()} {value} is out of range.")
+                limit = "1 to 100" if field == "members" else "at least Rs 1"
+                notes.append(f"{label.capitalize()} must be {limit}.")
                 continue
             setattr(trip, field, value)
             changed.append(f"{label} is now {value}")
@@ -206,7 +253,10 @@ def apply_edit(
 
     excluded = set(saved.get("excluded_places", []))
     keep = [list(d["places"]) for d in plan["days"]]
-    for name in edit.remove_places:
+    removals, note = places_to_remove(edit, message, plan["days"])
+    if note:
+        notes.append(note)
+    for name in removals:
         if place := find_place(name, in_plan):
             del in_plan[place["name"].lower()]
             excluded.add(place["name"])

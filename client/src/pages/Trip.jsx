@@ -64,6 +64,7 @@ export default function Trip() {
       <p className="muted">
         {days.length} days · {trip.members} travellers · budget {rupees(trip.budget_inr)}
       </p>
+      <p className="muted">Planned for: {plan.destination.name}</p>
       <p className={`banner ${budget.over_budget ? 'over' : 'under'}`}>
         Estimated cost {rupees(budget.total)}.{' '}
         {budget.over_budget

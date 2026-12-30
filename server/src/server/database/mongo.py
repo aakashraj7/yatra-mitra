@@ -20,5 +20,7 @@ def create_indexes(db: Database) -> None:
     db.users.create_index("email", unique=True)
     db.trips.create_index("user_id")
     db.conversations.create_index("trip_id")
+    db.login_failures.create_index("who")
+    db.login_failures.create_index("at", expireAfterSeconds=900)
     for name in COLLECTIONS:
         db[name].create_index("expires_at", expireAfterSeconds=0)
