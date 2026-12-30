@@ -2,6 +2,7 @@ from pymongo import MongoClient
 from pymongo.database import Database
 
 from server.config import Settings
+from server.services.cache import COLLECTIONS
 
 DEFAULT_DB_NAME = "ai_trip_planner"
 
@@ -17,3 +18,5 @@ def connect(settings: Settings) -> tuple[MongoClient, Database]:
 
 def create_indexes(db: Database) -> None:
     db.users.create_index("email", unique=True)
+    for name in COLLECTIONS:
+        db[name].create_index("expires_at", expireAfterSeconds=0)

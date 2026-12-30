@@ -1,0 +1,76 @@
+"""Town name to map location: Nominatim first, Geoapify as backup."""
+
+import re
+import threading
+import time
+
+import httpx
+from pymongo.database import Database
+
+from server.config import Settings
+from server.services.base import ServiceError, fetch_json
+from server.services.cache import cached
+
+# A name such as "Tiruvannamalai" is both a town and a district; travellers mean the town.
+SETTLEMENTS = ("city", "town", "village", "suburb")
+
+# Nominatim allows one request per second for the whole app.
+_lock = threading.Lock()
+_last_call = 0.0
+
+
+def normalise(name: str) -> str:
+    return re.sub(r"[\s,]+", " ", name).strip().lower()
+
+
+def _nominatim(http: httpx.Client, settings: Settings, query: str) -> dict | None:
+    global _last_call
+    with _lock:
+        time.sleep(max(0.0, _last_call + 1.0 - time.monotonic()))
+        try:
+            found = fetch_json(
+                http,
+                "Nominatim",
+                "GET",
+                "https://nominatim.openstreetmap.org/search",
+                params={"q": query, "format": "jsonv2", "countrycodes": "in", "limit": 5},
+                headers={"User-Agent": settings.nominatim_user_agent},
+            )
+        finally:
+            _last_call = time.monotonic()
+    if not found:
+        return None
+    place = next((p for p in found if p.get("addresstype") in SETTLEMENTS), found[0])
+    return {"lat": float(place["lat"]), "lon": float(place["lon"]), "name": place["display_name"]}
+
+
+def _geoapify(http: httpx.Client, settings: Settings, query: str) -> dict | None:
+    key = settings.geoapify_api_key.get_secret_value()
+    if not key:
+        return None
+    found = fetch_json(
+        http,
+        "Geoapify geocoding",
+        "GET",
+        "https://api.geoapify.com/v1/geocode/search",
+        params={"text": query, "filter": "countrycode:in", "limit": 1, "apiKey": key},
+    )["features"]
+    if not found:
+        return None
+    place = found[0]["properties"]
+    return {"lat": place["lat"], "lon": place["lon"], "name": place["formatted"]}
+
+
+def geocode(db: Database, http: httpx.Client, settings: Settings, name: str) -> dict | None:
+    """Return {lat, lon, name} for a place in India, or None if there is no such place."""
+    query = normalise(name)
+
+    def fetch() -> dict | None:
+        try:
+            if place := _nominatim(http, settings, query):
+                return place
+        except ServiceError:
+            pass
+        return _geoapify(http, settings, query)
+
+    return cached(db, "geocode_cache", query, None, fetch)

@@ -1,0 +1,120 @@
+import uuid
+from datetime import date, timedelta
+
+import httpx
+import pytest
+from pymongo import MongoClient
+
+from server.config import Settings
+from server.services import flights, places, routing
+from server.services.base import ServiceError
+from server.services.cache import cached, put_cached
+from server.services.geocoding import geocode
+
+SETTINGS = Settings(
+    _env_file=None, jwt_secret_key="x" * 32, tomtom_api_key="t", geoapify_api_key="g"
+)
+POINTS = [(12.23, 79.07), (12.58, 78.83)]
+
+
+@pytest.fixture
+def db():
+    name = f"yatra_mitra_test_{uuid.uuid4().hex[:8]}"
+    with MongoClient("mongodb://localhost:27017", tz_aware=True) as client:
+        yield client[name]
+        client.drop_database(name)
+
+
+def http(handler):
+    return httpx.Client(transport=httpx.MockTransport(handler))
+
+
+def test_cache_reuses_expires_and_skips_empty(db):
+    calls = []
+
+    def fetch():
+        calls.append(1)
+        return ["x"]
+
+    for _ in range(2):
+        assert cached(db, "search_logs", "k", timedelta(hours=1), fetch) == ["x"]
+    assert len(calls) == 1
+    put_cached(db, "search_logs", "k", ["old"], timedelta(seconds=-1))
+    assert cached(db, "search_logs", "k", timedelta(hours=1), fetch) == ["x"]
+    cached(db, "search_logs", "empty", None, lambda: [])
+    assert db.search_logs.count_documents({"_id": "empty"}) == 0
+
+
+def test_geocode_shares_one_entry_for_similar_names(db):
+    calls = []
+
+    def handler(request):
+        calls.append(request)
+        return httpx.Response(200, json=[{"lat": "11.4", "lon": "76.7", "display_name": "Ooty"}])
+
+    client = http(handler)
+    for name in ("Ooty", "  ooty ", "OOTY"):
+        assert geocode(db, client, SETTINGS, name)["lat"] == 11.4
+    assert len(calls) == 1
+
+
+def test_travel_times_are_saved(db):
+    calls = []
+
+    def handler(request):
+        calls.append(request)
+        summary = {"travelTimeInSeconds": 6600, "lengthInMeters": 72000}
+        cells = [
+            {"originIndex": i, "destinationIndex": j, "routeSummary": summary}
+            for i in range(2)
+            for j in range(2)
+        ]
+        return httpx.Response(200, json={"data": cells})
+
+    client = http(handler)
+    for _ in range(2):
+        times = routing.travel_times(db, client, SETTINGS, POINTS)
+        assert times[0][1] == {"minutes": 110, "km": 72.0, "source": "tomtom"}
+        assert times[0][0]["minutes"] == 0
+    assert len(calls) == 1
+
+
+def test_travel_times_fall_back_to_a_labelled_estimate(db):
+    times = routing.travel_times(db, http(lambda r: httpx.Response(500)), SETTINGS, POINTS)
+    assert times[0][1]["source"] == "estimated" and times[0][1]["minutes"] > 0
+    assert db.travel_times.count_documents({}) == 0
+
+
+def test_places_are_filtered_and_ranked():
+    found = [
+        {"name": "Small shrine", "lat": 1, "lon": 1, "categories": []},
+        {"name": "Deer", "lat": 1, "lon": 1, "categories": ["tourism.attraction.artwork"]},
+        {"name": None, "lat": 1, "lon": 1, "categories": []},
+        {"name": "Big temple", "lat": 1, "lon": 1, "datasource": {"raw": {"wikidata": "Q1"}}},
+        {"name": "big temple", "lat": 1, "lon": 1},
+    ]
+    assert [p["name"] for p in places.clean(found, 10)] == ["Big temple", "Small shrine"]
+
+
+def test_errors_do_not_leak_keys(db):
+    with pytest.raises(ServiceError) as error:
+        places.attractions(db, http(lambda r: httpx.Response(401)), SETTINGS, 1.0, 1.0)
+    assert "apiKey" not in str(error.value)
+
+
+def test_geocode_prefers_the_town_over_the_district(db):
+    found = [
+        {"lat": "12.6", "lon": "79.1", "display_name": "District", "addresstype": "state_district"},
+        {"lat": "12.2", "lon": "79.0", "display_name": "Town", "addresstype": "city"},
+    ]
+    client = http(lambda r: httpx.Response(200, json=found))
+    assert geocode(db, client, SETTINGS, "Tiruvannamalai")["name"] == "Town"
+
+
+def test_a_big_airport_beats_a_slightly_closer_small_one(db):
+    rows = [
+        {"code": c, "city_code": c, "name": n, "lat": lat, "lon": 77.2}
+        for c, n, lat in [("HDO", "Hindon Airport", 28.70), ("DEL", "X International", 28.55)]
+    ]
+    put_cached(db, "search_logs", "airports:IN", rows, None)
+    assert flights.nearest_airport(db, None, 28.65, 77.2)["code"] == "DEL"

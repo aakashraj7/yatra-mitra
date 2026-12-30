@@ -1,0 +1,25 @@
+import logging
+from typing import Any
+
+import httpx
+
+log = logging.getLogger(__name__)
+
+
+class ServiceError(Exception):
+    """An outside service could not answer."""
+
+
+def fetch_json(http: httpx.Client, name: str, method: str, url: str, **kwargs: Any) -> Any:
+    try:
+        response = http.request(method, url, timeout=12, **kwargs)
+        response.raise_for_status()
+        return response.json()
+    except (httpx.HTTPError, ValueError) as error:
+        # Only the error type: the message can contain the URL with an API key.
+        log.warning("%s failed: %s", name, type(error).__name__)
+        raise ServiceError(f"{name} is unavailable") from None
+
+
+def point_key(lat: float, lon: float) -> str:
+    return f"{lat:.4f},{lon:.4f}"

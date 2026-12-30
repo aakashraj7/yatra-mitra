@@ -30,6 +30,12 @@ class Settings(BaseSettings):
     nvidia_model_main: str = "nvidia/nemotron-3-ultra-550b-a55b"
     gemini_model: str = "gemini-3.1-flash-lite"
     groq_model: str = "openai/gpt-oss-20b"
+    # Travel services. An empty key switches that service off or to its fallback.
+    geoapify_api_key: SecretStr = SecretStr("")
+    tomtom_api_key: SecretStr = SecretStr("")
+    travelpayouts_api_token: SecretStr = SecretStr("")
+    nominatim_user_agent: str = "yatra-mitra/0.1"
+
     llm_timeout_seconds: float = 45
 
 
