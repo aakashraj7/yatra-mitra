@@ -8,7 +8,7 @@ from pymongo import MongoClient
 
 from server.config import Settings
 from server.services import fares, flights, places, routing
-from server.services.base import ServiceError
+from server.services.base import ServiceError, fetch_json
 from server.services.cache import cached, put_cached
 from server.services.geocoding import geocode
 
@@ -188,3 +188,21 @@ def test_foreign_cities_and_shops_are_not_destinations(db):
         quiet = Settings(_env_file=None, jwt_secret="x" * 32, geoapify_api_key="")
         assert geocode(db, http, quiet, "Paris") is None
         assert geocode(db, http, quiet, "Some Shop Name") is None
+
+
+def test_a_timeout_is_retried_but_a_refused_key_is_not():
+    calls = []
+
+    def handler(request):
+        calls.append(request.url.path)
+        if request.url.path == "/refused":
+            return httpx.Response(401)
+        if len(calls) == 1:
+            raise httpx.ReadTimeout("slow", request=request)
+        return httpx.Response(200, json={"ok": True})
+
+    with httpx.Client(transport=httpx.MockTransport(handler)) as http:
+        assert fetch_json(http, "x", "GET", "https://a.test/slow", retries=2) == {"ok": True}
+        with pytest.raises(ServiceError):
+            fetch_json(http, "x", "GET", "https://a.test/refused", retries=2)
+    assert calls == ["/slow", "/slow", "/refused"]

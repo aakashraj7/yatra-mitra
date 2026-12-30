@@ -4,7 +4,13 @@ from typing import Annotated
 from bson import ObjectId
 from fastapi import APIRouter, Depends, HTTPException, Request, status
 
-from server.ai.extractor import extract_trip, merge, missing_fields, today_in_india
+from server.ai.extractor import (
+    extract_trip,
+    merge,
+    missing_fields,
+    today_in_india,
+    typed_days,
+)
 from server.ai.llm_service import LLMError, LLMService
 from server.api.deps import AppSettings, CurrentUser, Db
 from server.api.places import Http
@@ -37,7 +43,7 @@ def parse_prompt(
         raise HTTPException(
             status.HTTP_422_UNPROCESSABLE_CONTENT, "Only trips within India are supported"
         )
-    trip = merge(body.known, extracted, today)
+    trip = merge(body.known, extracted, today, typed_days(body.prompt))
     return ParsePromptResponse(trip=trip, missing_fields=missing_fields(trip), model_used=model)
 
 

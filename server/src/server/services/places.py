@@ -33,6 +33,7 @@ def _search(
         "Geoapify places",
         "GET",
         "https://api.geoapify.com/v2/places",
+        retries=2,
         params={
             "categories": categories,
             "filter": f"circle:{lon},{lat},{radius_km * 1000}",

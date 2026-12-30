@@ -4,7 +4,7 @@ from datetime import date
 import httpx
 import pytest
 
-from server.ai.extractor import merge, missing_fields, redact
+from server.ai.extractor import merge, missing_fields, redact, typed_days
 from server.ai.llm_service import LLMError, LLMService
 from server.config import Settings
 from server.models.trip import ExtractedTrip, TripDetails
@@ -106,3 +106,12 @@ def test_a_wrong_year_near_new_year_is_corrected():
     trip = merge(None, new, today)
     assert (trip.start_date, trip.end_date) == (date(2027, 1, 2), date(2027, 1, 4))
     assert merge(None, TripDetails(start_date=date(2026, 6, 1)), today).start_date is None
+
+
+def test_a_typed_trip_length_beats_the_model():
+    assert typed_days("2 days in Madurai") == typed_days("a two-day trip") == 2
+    assert typed_days("leaving in 5 days") is None
+    assert typed_days("2 days in Ooty and 3 days in Mysuru") is None
+    wrong = TripDetails(start_date=date(2027, 1, 8), end_date=date(2027, 1, 10))
+    trip = merge(None, wrong, date(2027, 1, 1), 2)
+    assert (trip.end_date, trip.duration_days) == (date(2027, 1, 9), 2)
