@@ -1,4 +1,5 @@
 import { Link, Navigate, NavLink, Route, Routes } from 'react-router-dom'
+import logo from './assets/logo-small.png'
 import Auth from './pages/Auth'
 import Planner from './pages/Planner'
 import Trip from './pages/Trip'
@@ -12,6 +13,7 @@ export default function App() {
     <>
       <header className="topbar">
         <Link to="/" className="brand">
+          <img src={logo} alt="" width="40" height="40" />
           Yatra<span>Mitra</span>
         </Link>
         {token && (

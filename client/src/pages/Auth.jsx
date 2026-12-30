@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import { api, errorText } from '../api'
+import logo from '../assets/logo-small.png'
 import { useAuth } from '../store'
 
 export default function Auth() {
@@ -25,6 +26,7 @@ export default function Auth() {
 
   return (
     <section className="auth card">
+      <img className="auth-logo" src={logo} alt="YatraMitra" width="160" height="160" />
       <h1>{isNew ? 'Create your account' : 'Welcome back'}</h1>
       <p className="muted">Plan trips within India, day by day, within your budget.</p>
       <form onSubmit={submit}>
