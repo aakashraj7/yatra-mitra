@@ -1,5 +1,5 @@
 import re
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 from zoneinfo import ZoneInfo
 
 from server.ai.llm_service import LLMService
@@ -29,6 +29,16 @@ def merge(known: TripDetails | None, new: TripDetails, today: date) -> TripDetai
     data |= new.model_dump(exclude_none=True, exclude={"outside_india"})
     trip = TripDetails(**data)
 
+    if trip.start_date and trip.start_date < today:
+        # Around New Year a model may write next week's date with this year.
+        try:
+            later = trip.start_date.replace(year=trip.start_date.year + 1)
+        except ValueError:  # 29 February
+            later = None
+        if later and today <= later <= today + timedelta(days=60):
+            if trip.end_date:
+                trip.end_date = later + (trip.end_date - trip.start_date)
+            trip.start_date = later
     if trip.start_date and trip.start_date < today:
         trip.start_date = trip.end_date = None
     if trip.start_date and trip.end_date:

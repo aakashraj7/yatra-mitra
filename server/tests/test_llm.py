@@ -98,3 +98,11 @@ def test_merge_and_missing_fields():
     past = merge(None, ExtractedTrip(start_date=date(2025, 1, 1)), TODAY)
     assert past.start_date is None
     assert missing_fields(past) == ["source", "destination", "dates", "budget", "members"]
+
+
+def test_a_wrong_year_near_new_year_is_corrected():
+    today = date(2026, 12, 30)
+    new = TripDetails(start_date=date(2026, 1, 2), end_date=date(2026, 1, 4))
+    trip = merge(None, new, today)
+    assert (trip.start_date, trip.end_date) == (date(2027, 1, 2), date(2027, 1, 4))
+    assert merge(None, TripDetails(start_date=date(2026, 6, 1)), today).start_date is None
