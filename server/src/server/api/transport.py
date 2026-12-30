@@ -1,11 +1,14 @@
 from datetime import date
+from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException, status
 
 from server.ai.extractor import today_in_india
+from server.ai.llm_service import LLMService
 from server.api.deps import AppSettings, Db, get_current_user
 from server.api.places import Http, Name, locate
-from server.services import flights, transit
+from server.api.trips import get_llm
+from server.services import fares, flights, routing, transit
 from server.services.base import ServiceError
 
 router = APIRouter(
@@ -40,25 +43,49 @@ def search_flights(
     }
 
 
-def _timetable(kind, source: str, destination: str, day: date, db, http, settings) -> list[dict]:
+Llm = Annotated[LLMService, Depends(get_llm)]
+
+
+def _timetable(
+    kind, source: str, destination: str, day: date, db, http, settings
+) -> tuple[list[dict], float]:
+    """The matching journeys, and the rough road distance used for fare estimates."""
     if day < today_in_india():
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "The date is in the past")
     start = locate(db, http, settings, source)
     end = locate(db, http, settings, destination)
-    return kind(db, (start["lat"], start["lon"]), (end["lat"], end["lon"]), day)
+    a, b = (start["lat"], start["lon"]), (end["lat"], end["lon"])
+    return kind(db, a, b, day), routing.estimate(a, b)["km"]
 
 
 @router.get("/trains")
 def search_trains(
     source: Name, destination: Name, day: date, db: Db, http: Http, settings: AppSettings
 ) -> dict:
-    found = _timetable(transit.trains, source, destination, day, db, http, settings)
-    return {"trains": found, "note": "Stored timetable. Confirm timings on IRCTC before booking."}
+    found, km = _timetable(transit.trains, source, destination, day, db, http, settings)
+    return {
+        "trains": [{**train, "fare": fares.train_fare(km, train["name"])} for train in found],
+        "note": "Stored timetable and estimated fares. Confirm both on IRCTC before booking.",
+        "booking_url": "https://www.irctc.co.in/",
+    }
 
 
 @router.get("/buses")
 def search_buses(
-    source: Name, destination: Name, day: date, db: Db, http: Http, settings: AppSettings
+    source: Name,
+    destination: Name,
+    day: date,
+    db: Db,
+    http: Http,
+    settings: AppSettings,
+    llm: Llm,
 ) -> dict:
-    found = _timetable(transit.buses, source, destination, day, db, http, settings)
-    return {"buses": found, "note": "Unofficial timetable. Confirm with the operator."}
+    found, km = _timetable(transit.buses, source, destination, day, db, http, settings)
+    fare = None
+    if found:
+        fare = fares.bus_fare(db, http, settings, llm, source, destination, km)
+    return {
+        "buses": found,
+        "fare_per_adult": fare,
+        "note": "Unofficial timetable. Confirm times and fare with the operator.",
+    }

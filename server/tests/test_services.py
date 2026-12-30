@@ -7,7 +7,7 @@ from pydantic import SecretStr
 from pymongo import MongoClient
 
 from server.config import Settings
-from server.services import flights, places, routing
+from server.services import fares, flights, places, routing
 from server.services.base import ServiceError
 from server.services.cache import cached, put_cached
 from server.services.geocoding import geocode
@@ -147,3 +147,33 @@ def test_geocode_keeps_the_best_known_place(db):
     ]
     client = http(lambda r: httpx.Response(200, json=found))
     assert geocode(db, client, SETTINGS, "Digha")["name"] == "Beach"
+
+
+class FakeLlm:
+    def __init__(self, **reply):
+        self.reply = reply
+
+    def generate_json(self, system, user, schema):
+        return schema(**self.reply), "fake"
+
+
+@pytest.mark.parametrize(
+    ("reply", "source"),
+    [
+        ({"min_inr": 180, "max_inr": 250, "result": 1}, "web_search"),
+        ({"min_inr": 99, "max_inr": 99, "result": 1}, "estimated"),  # not on the page
+        ({}, "estimated"),
+    ],
+)
+def test_bus_fare_must_be_written_on_the_page(db, reply, source):
+    page = {"url": "https://example.com", "content": "Fares from Rs 180 to Rs 250"}
+    client = http(lambda r: httpx.Response(200, json={"results": [page]}))
+    settings = SETTINGS.model_copy(update={"tavily_api_key": SecretStr("t")})
+    fare = fares.bus_fare(db, client, settings, FakeLlm(**reply), "A", "B", 200)
+    assert fare["source"] == source
+
+
+def test_train_fare_class_follows_the_train_type():
+    assert fares.train_fare(500, "Vaigai SF Exp")["class"] == "SL"
+    assert fares.train_fare(500, "Mysuru Shatabdi Express")["class"] == "CC"
+    assert fares.train_fare(500, "Delhi Rajdhani")["source"] == "estimated"
